@@ -23,7 +23,10 @@ fn dynamic_crosshair_layer(
     let mut context = mod_dynamiccrosshair::Context {
         block: block && !entity,
         entity,
-        interactable: target
+        offhand_block: game.offhand.as_ref().is_some_and(|stack| {
+            game.pack.assets.registry.default_state(&stack.item).is_some()
+        }),
+        interactable: !entity && target
             .is_some_and(|facts| mod_dynamiccrosshair::interactable_block(&facts.name)),
         correct_tool: target.map(|facts| {
             game.items()
@@ -33,8 +36,11 @@ fn dynamic_crosshair_layer(
         third_person: !game.camera_type.is_first_person(),
         ..Default::default()
     };
-    if let Some(item) = item {
-        context = context.held_item(item, placeable);
+    if let Some(stack) = held {
+        context = context.held_item(&stack.item, placeable);
+        let info = game.items().get(&stack.item);
+        context.usable |= stack.consumable(info).is_some();
+        context.tool |= stack.carries_component(info, "minecraft:tool");
     }
     context.map &= game.offhand.is_none();
     let plan = mod_dynamiccrosshair::choose(config, context);
@@ -45,9 +51,10 @@ fn dynamic_crosshair_layer(
     let x = ((batch.width - 15.0) / 2.0).floor();
     let y = ((batch.height - 15.0) / 2.0).floor();
     let atlas = &game.gui.atlas;
-    let start = batch.vertices.len();
-    for style in [Some(plan.primary), plan.secondary].into_iter().flatten() {
-        for (row, bits) in style.mask().iter().enumerate() {
+    for paint in [Some(plan.primary), plan.secondary, plan.modifier].into_iter().flatten() {
+        let start = batch.vertices.len();
+        let [r, g, b, a] = paint.rgba;
+        for (row, bits) in paint.style.mask().iter().enumerate() {
             let mut col = 0u32;
             while col < 15 {
                 if *bits & (1u16 << col) == 0 {
@@ -64,24 +71,12 @@ fn dynamic_crosshair_layer(
                     y + row as f32,
                     (col - start_col) as f32,
                     1.0,
-                    crate::hud::rgba(255, 255, 255, 255),
+                    crate::hud::rgba(r, g, b, a),
                 );
             }
         }
-    }
-    batch.invert_since(start);
-    if let Some((style, correct)) = plan.modifier {
-        let color = if correct {
-            crate::hud::rgba(0, 255, 0, 255)
-        } else {
-            crate::hud::rgba(255, 0, 0, 255)
-        };
-        for (row, bits) in style.mask().iter().enumerate() {
-            for col in 0..15 {
-                if *bits & (1u16 << col) != 0 {
-                    batch.fill(atlas, x + col as f32, y + row as f32, 1.0, 1.0, color);
-                }
-            }
+        if paint.blend {
+            batch.invert_since(start);
         }
     }
     // Keep vanilla's attack indicator, which shares the crosshair layer.

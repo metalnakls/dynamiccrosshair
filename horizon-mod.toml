@@ -10,7 +10,7 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "1ca03648d679687a3eeef6cd0468310a3a3e1f93"
+horizon = "334d6d20fe6c1506e7ada5fe46d6fba44fcc915a"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 [[native.mixin]]
@@ -27,4 +27,27 @@ bindings = [
     { name = "layer", ty = "&str", value = "layer" },
     { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *draw" },
     { name = "canceled", ty = "&mut bool", value = "&mut *canceled" },
+]
+
+[[native.mixin]]
+id = "third_person"
+kind = "MODIFY_EXPRESSION_VALUE"
+target = "horizon_client::game::Game<'_>::hud_layers_into"
+selector = "self.camera_type.is_first_person()"
+require = 1
+ordinal = 0
+helper = "src/mixins/third_person.rs"
+bindings = [
+    { name = "first", ty = "bool", value = "$value" },
+    { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+]
+
+[[native.mixin]]
+id = "debug_crosshair"
+kind = "RETURN"
+target = "horizon_client::game::debug_keys::Game<'_>::debug_crosshair"
+helper = "src/mixins/debug.rs"
+bindings = [
+    { name = "debug", ty = "bool", value = "$value" },
+    { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
 ]

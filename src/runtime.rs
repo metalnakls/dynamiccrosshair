@@ -1,6 +1,9 @@
 // Source behavior: Dynamic Crosshair 9.15, adapted from its interaction
 // categories. The masks below are exact 15x15 alpha pixels of the installed
 // LGPL-3.0 sprites (one bit per pixel, leftmost pixel = bit zero).
+#[path = "settings.rs"]
+mod settings;
+
 use serde::Deserialize;
 use serde_json::Value;
 use std::{path::Path, sync::OnceLock};
@@ -9,6 +12,9 @@ use std::{path::Path, sync::OnceLock};
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
     pub dynamic_crosshair: bool,
+    pub disable_debug_crosshair: bool,
+    pub color: Value,
+    pub crosshair_modifiers: Value,
     pub third_person_crosshair: bool,
     pub hide_with_screen: bool,
     pub hide_with_map: bool,
@@ -20,6 +26,9 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             dynamic_crosshair: true,
+            disable_debug_crosshair: false,
+            color: Value::Null,
+            crosshair_modifiers: Value::Null,
             third_person_crosshair: false,
             hide_with_screen: true,
             hide_with_map: true,
@@ -33,7 +42,7 @@ impl Config {
     pub fn load(path: &Path) -> Self {
         std::fs::read_to_string(path)
             .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
+            .and_then(|s| settings::parse(&s))
             .unwrap_or_default()
     }
     fn rule(&self, name: &str, default: bool) -> bool {
@@ -42,16 +51,46 @@ impl Config {
     fn policy<'a>(&'a self, name: &str, default: &'a str) -> &'a str {
         self.crosshair_config[name].as_str().unwrap_or(default)
     }
-    fn style(&self, key: &str, fallback: Style) -> Style {
-        if !self.dynamic_crosshair_style {
-            return Style::Crosshair;
-        }
-        self.crosshair_style[key]["style"]
-            .as_str()
-            .and_then(Style::from_id)
-            .unwrap_or(fallback)
+    fn style(&self, key: &str, fallback: Style) -> Paint {
+        let local = if self.dynamic_crosshair_style {
+            &self.crosshair_style[key]
+        } else {
+            &Value::Null
+        };
+        let fallback = if self.dynamic_crosshair_style { fallback } else { Style::Crosshair };
+        Paint::new(local, &self.color, fallback, 0xffff_ffff, true)
+    }
+
+    fn modifier(&self, correct: bool) -> Paint {
+        let (key, style, color) = if correct {
+            ("modCorrectTool", Style::Dot, 0xff00_ff00)
+        } else {
+            ("modIncorrectTool", Style::CrossDiagonalSmall, 0xffff_0000)
+        };
+        Paint::new(&self.crosshair_modifiers[key], &self.color, style, color, false)
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paint {
+    pub style: Style,
+    pub rgba: [u8; 4],
+    pub blend: bool,
+}
+
+impl Paint {
+    fn new(local: &Value, global: &Value, fallback: Style, default_color: u32, blend: bool) -> Self {
+        let style = local["style"].as_str().and_then(Style::from_id).unwrap_or(fallback);
+        let source = [local, global].into_iter()
+            .find(|color| color["overrideColor"].as_bool() == Some(true));
+        let argb = source.and_then(|color| color["customColor"].as_i64())
+            .map_or(default_color, |value| value as u32);
+        let [a, r, g, b] = argb.to_be_bytes();
+        let blend = source.and_then(|color| color["enableBlend"].as_bool()).unwrap_or(blend);
+        Self { style, rgba: [r, g, b, a], blend }
+    }
+}
+
 static CONFIG: OnceLock<Config> = OnceLock::new();
 pub fn config(path: &Path) -> &'static Config {
     CONFIG.get_or_init(|| Config::load(path))
@@ -69,6 +108,7 @@ pub struct Context {
     pub throwable: bool,
     pub shield: bool,
     pub placeable: bool,
+    pub offhand_block: bool,
     pub usable: bool,
     pub map: bool,
     pub screen: bool,
@@ -79,7 +119,7 @@ impl Context {
         let id = item.rsplit(':').next().unwrap_or(item);
         self.map = id == "filled_map";
         self.shield = id == "shield";
-        self.melee = id.ends_with("_sword") || id == "mace" || id == "spear";
+        self.melee = id.ends_with("_sword") || id == "mace" || id == "spear" || id.ends_with("_spear");
         self.tool = id.ends_with("_pickaxe")
             || id.ends_with("_axe")
             || id.ends_with("_shovel")
@@ -241,9 +281,9 @@ impl Style {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
-    pub primary: Style,
-    pub secondary: Option<Style>,
-    pub modifier: Option<(Style, bool)>,
+    pub primary: Paint,
+    pub secondary: Option<Paint>,
+    pub modifier: Option<Paint>,
 }
 
 pub fn choose(config: &Config, c: Context) -> Option<Plan> {
@@ -276,23 +316,14 @@ pub fn choose(config: &Config, c: Context) -> Option<Plan> {
     {
         primary = Some(config.style("holdingTool", Style::Square));
         if c.block && config.rule("displayCorrectTool", true) {
-            modifier = c.correct_tool.map(|correct| {
-                (
-                    if correct {
-                        Style::Dot
-                    } else {
-                        Style::CrossDiagonalSmall
-                    },
-                    correct,
-                )
-            });
+            modifier = c.correct_tool.map(|correct| config.modifier(correct));
         }
     }
     if c.ranged && config.policy("holdingRangedWeapon", "Always") != "Disabled" {
         secondary = Some(config.style("holdingRangedWeapon", Style::CrossOpenDiagonal));
     } else if c.throwable && config.policy("holdingThrowable", "IfInteractable") != "Disabled" {
         secondary = Some(config.style("holdingThrowable", Style::CircleLarge));
-    } else if c.placeable
+    } else if (c.placeable || c.offhand_block && config.rule("holdingBlockInOffhand", true))
         && config.policy("holdingBlock", "IfInteractable") != "Disabled"
         && (c.block || config.policy("holdingBlock", "IfInteractable") == "Always")
     {
@@ -309,7 +340,7 @@ pub fn choose(config: &Config, c: Context) -> Option<Plan> {
         primary = Some(config.style("regular", Style::Crosshair));
     }
     Some(Plan {
-        primary: primary.unwrap_or(Style::Crosshair),
+        primary: primary.unwrap_or_else(|| config.style("regular", Style::Crosshair)),
         secondary,
         modifier,
     })
@@ -331,7 +362,7 @@ mod tests {
                 }
             )
             .unwrap()
-            .primary,
+            .primary.style,
             Style::CrossOpen
         );
         assert_eq!(
@@ -343,7 +374,7 @@ mod tests {
                 }
             )
             .unwrap()
-            .primary,
+            .primary.style,
             Style::CrossOpenDiagonal
         );
         assert_eq!(
@@ -358,7 +389,7 @@ mod tests {
             )
             .unwrap()
             .modifier,
-            Some((Style::Dot, true))
+            Some(c.modifier(true))
         );
         assert_eq!(
             choose(
@@ -371,7 +402,7 @@ mod tests {
             )
             .unwrap()
             .secondary,
-            Some(Style::Diamond)
+            Some(c.style("holdingBlock", Style::Diamond))
         );
     }
     #[test]
@@ -406,5 +437,52 @@ mod tests {
         assert!(interactable_block("minecraft:oak_door"));
         assert!(interactable_block("minecraft:chest"));
         assert!(!interactable_block("minecraft:stone"));
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn comments_and_trailing_commas_preserve_escaped_and_quoted_text() {
+        let c = settings::parse(r#"{
+            // setting from the Java mod
+            "thirdPersonCrosshair": true, /* keep */
+            "disableDebugCrosshair": true,
+            "crosshairConfig": {"label":"// /* \" */", "list":[1,2,],},
+        }"#).unwrap();
+        assert_eq!(c.crosshair_config["label"], "// /* \" */");
+        assert_eq!(c.crosshair_config["list"][1], 2);
+        assert!(c.disable_debug_crosshair);
+        assert!(choose(&c, Context { third_person: true, block: true, ..Default::default() }).is_some());
+        assert!(settings::parse("{} /*").is_none());
+    }
+
+    #[test]
+    fn context_colors_override_the_global_color_and_retain_signed_argb_alpha() {
+        let c = settings::parse(r#"{
+            "color": {"overrideColor":true, "customColor":-65536, "enableBlend":false},
+            "crosshairStyle": {"onBlock": {"overrideColor":true, "customColor":-2147418368,
+                "enableBlend":true, "style":"dynamiccrosshair:crosshair/dot"}},
+            "crosshairModifiers": {"modCorrectTool": {"style":"dynamiccrosshair:crosshair/square"}}
+        }"#).unwrap();
+        let block = choose(&c, Context { block: true, ..Default::default() }).unwrap();
+        assert_eq!(block.primary.rgba, [0, 255, 0, 128]);
+        assert!(block.primary.blend);
+        assert_eq!(block.primary.style, Style::Dot);
+        let entity = choose(&c, Context { entity: true, ..Default::default() }).unwrap();
+        assert_eq!(entity.primary.rgba, [255, 0, 0, 255]);
+        assert!(!entity.primary.blend);
+        assert_eq!(c.modifier(true).style, Style::Square);
+    }
+
+    #[test]
+    fn offhand_block_obeys_its_own_setting() {
+        let c = settings::parse(r#"{"crosshairConfig":{"holdingBlockInOffhand":false}}"#).unwrap();
+        let ctx = Context { block: true, offhand_block: true, ..Default::default() };
+        assert_eq!(choose(&c, ctx).unwrap().secondary, None);
+        let plan = choose(&Config::default(), ctx).unwrap();
+        assert_eq!(plan.secondary.unwrap().style, Style::Diamond);
     }
 }
