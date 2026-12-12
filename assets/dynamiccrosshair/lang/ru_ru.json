@@ -1,0 +1,8 @@
+{
+  "dynamiccrosshair.setting.dynamic_crosshair": "Скрывать прицел в покое",
+  "dynamiccrosshair.setting.disable_debug_crosshair": "Отключить отладочный прицел",
+  "dynamiccrosshair.setting.third_person_crosshair": "Прицел от третьего лица",
+  "dynamiccrosshair.setting.hide_with_screen": "Скрывать в меню",
+  "dynamiccrosshair.setting.hide_with_map": "Скрывать с картой",
+  "dynamiccrosshair.setting.dynamic_crosshair_style": "Стиль по ситуации"
+}

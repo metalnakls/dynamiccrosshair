@@ -43,7 +43,7 @@ fn dynamic_crosshair_layer(
         context.tool |= stack.carries_component(info, "minecraft:tool");
     }
     context.map &= game.offhand.is_none();
-    let plan = mod_dynamiccrosshair::choose(config, context);
+    let plan = mod_dynamiccrosshair::choose(&config, context);
     *canceled = true;
     let Some(plan) = plan else {
         return;

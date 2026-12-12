@@ -9,3 +9,7 @@ The mod checks held items, including tool and consumable components, offhand blo
 The port does not yet cover every item and entity interaction from 9.15, extra category lists, arbitrary user sprites, style coalescing, a config UI or the full JSON5 language. No visual comparison has been made yet.
 
 The native build and mixins revisions are pinned in `horizon-mod.toml`. With a matching SDK available, run `cargo horizon-mod check` and `cargo test --lib`. Run `cargo horizon-mod build` to package the source, then use the Horizon launcher’s native build to compile the mixin for the pinned game. Use a fresh scratch game with no linked player saves for visual checks.
+
+## In-game settings
+
+The six visibility and style switches override their JSON5 fields individually. Other fields including colors, masks and item policies are file-only. Reload checks run once per second and retain the last valid file. Change the third-person option and confirm after reopening.

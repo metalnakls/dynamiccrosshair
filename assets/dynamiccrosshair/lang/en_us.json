@@ -1,0 +1,8 @@
+{
+  "dynamiccrosshair.setting.dynamic_crosshair": "Hide idle crosshair",
+  "dynamiccrosshair.setting.disable_debug_crosshair": "Disable debug crosshair",
+  "dynamiccrosshair.setting.third_person_crosshair": "Third-person crosshair",
+  "dynamiccrosshair.setting.hide_with_screen": "Hide in menus",
+  "dynamiccrosshair.setting.hide_with_map": "Hide with map",
+  "dynamiccrosshair.setting.dynamic_crosshair_style": "Contextual styles"
+}

@@ -91,9 +91,61 @@ impl Paint {
     }
 }
 
-static CONFIG: OnceLock<Config> = OnceLock::new();
-pub fn config(path: &Path) -> &'static Config {
-    CONFIG.get_or_init(|| Config::load(path))
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, Duration};
+
+#[derive(Default)]
+struct Cache {
+    checked: Option<Instant>,
+    file: Option<String>,
+    base: Config,
+    overrides: [Option<bool>; 6],
+    active: Arc<Config>,
+}
+static CONFIG: OnceLock<Mutex<Cache>> = OnceLock::new();
+fn cache() -> std::sync::MutexGuard<'static, Cache> {
+    CONFIG.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+impl Cache {
+    fn refresh(&mut self) {
+        let mut c = self.base.clone();
+        c.dynamic_crosshair = self.overrides[0].unwrap_or(c.dynamic_crosshair);
+        c.disable_debug_crosshair = self.overrides[1].unwrap_or(c.disable_debug_crosshair);
+        c.third_person_crosshair = self.overrides[2].unwrap_or(c.third_person_crosshair);
+        c.hide_with_screen = self.overrides[3].unwrap_or(c.hide_with_screen);
+        c.hide_with_map = self.overrides[4].unwrap_or(c.hide_with_map);
+        c.dynamic_crosshair_style = self.overrides[5].unwrap_or(c.dynamic_crosshair_style);
+        self.active = Arc::new(c);
+    }
+}
+pub fn override_settings(values: [Option<bool>; 6]) {
+    let mut state = cache();
+    state.overrides = values;
+    state.refresh();
+}
+
+pub fn config(path: &Path) -> Arc<Config> {
+    let mut state = cache();
+    if state.checked.is_none_or(|last| last.elapsed() >= Duration::from_secs(1)) {
+        state.checked = Some(Instant::now());
+        let next = match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return state.active.clone(),
+        };
+        if state.file != next {
+            let parsed = match &next {
+                Some(text) => settings::parse(text),
+                None => Some(Config::default()),
+            };
+            if let Some(base) = parsed {
+                state.file = next;
+                state.base = base;
+                state.refresh();
+            }
+        }
+    }
+    state.active.clone()
 }
 
 #[derive(Clone, Copy, Debug, Default)]
