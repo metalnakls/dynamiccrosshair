@@ -1,0 +1,30 @@
+id = "dynamiccrosshair"
+name = "Dynamic Crosshair"
+version = "0.1.0"
+description = "Changes and hides the crosshair based on what you are holding and looking at."
+authors = ["Crendgrim"]
+license = "LGPL-3.0-only"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "1ca03648d679687a3eeef6cd0468310a3a3e1f93"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+[[native.mixin]]
+id = "crosshair_layer"
+target = "horizon_client::game::native_hooks::base::Game<'_>::native_gui_layer_pre"
+kind = "AFTER_CALL"
+selector = "self.fire_gui_layer_pre"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mixins/layer.rs"
+bindings = [
+    { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+    { name = "layer", ty = "&str", value = "layer" },
+    { name = "batch", ty = "&mut crate::hud::HudBatch", value = "&mut *draw" },
+    { name = "canceled", ty = "&mut bool", value = "&mut *canceled" },
+]
