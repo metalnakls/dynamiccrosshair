@@ -402,6 +402,17 @@ pub fn choose(config: &Config, c: Context) -> Option<Plan> {
 mod tests {
     use super::*;
     #[test]
+    fn fire_charge_and_spatial_inventory_visibility() {
+        let c = Config::default();
+        let held = Context::default().held_item("minecraft:fire_charge", false);
+        assert!(held.throwable);
+        let inventory = Context { screen: true, block: true, ..held };
+        assert_eq!(choose(&c, inventory), None);
+        let visible = Config { hide_with_screen: false, ..c };
+        assert!(choose(&visible, inventory).is_some());
+    }
+
+    #[test]
     fn source_default_context_variants() {
         let c = Config::default();
         assert_eq!(choose(&c, Context::default()), None);
