@@ -32,7 +32,7 @@ bindings = [
 [[native.mixin]]
 id = "third_person"
 kind = "MODIFY_EXPRESSION_VALUE"
-target = "horizon_client::game::Game<'_>::hud_layers_into"
+target = "horizon_client::game::hud::Game<'_>::hud_layers_into"
 selector = "self.camera_type.is_first_person()"
 require = 1
 ordinal = 0
